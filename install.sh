@@ -45,10 +45,11 @@ fi
 cd "$APP_DIR"
 
 # ============================================
-# Install Python dependencies
+# Install Python dependencies (compatible with all Ubuntu versions)
 # ============================================
 echo -e "${BLUE}📦 Installing Python dependencies...${NC}"
 
+# Try with --break-system-packages (Ubuntu 24.04+), fallback to --user (Ubuntu 22.04 and older)
 if pip3 install --break-system-packages requests python-dotenv 2>/dev/null; then
   echo -e "${GREEN}✅ Installed with --break-system-packages${NC}"
 else
@@ -57,24 +58,15 @@ else
 fi
 
 # ============================================
-# Install management scripts
+# Install management script as 'mtproxy'
 # ============================================
 echo -e "${BLUE}📋 Installing management script...${NC}"
-
-# کپی فایل اصلی + ماژول آمار + ماژول و سرور SOCKS5
 cp -f mtproxy.py /usr/local/bin/mtproxy
-for f in mtproxy_stats.py mtproxy_socks.py socks5_server.py; do
-  cp -f "$f" "/usr/local/bin/$f"
-  sed -i 's/\r$//' "/usr/local/bin/$f"
-  chmod +x "/usr/local/bin/$f"
-done
-
 sed -i 's/\r$//' /usr/local/bin/mtproxy
 chmod +x /usr/local/bin/mtproxy
-
-# اضافه کردن مسیر پروژه به PYTHONPATH برای اطمینان کامل
-echo "export PYTHONPATH=\"\$PYTHONPATH:$APP_DIR\"" > /etc/profile.d/mtproxy.sh
-chmod +x /etc/profile.d/mtproxy.sh
+# helper modules imported by mtproxy.py (mtproxy_stats was previously not copied)
+cp -f mtproxy_stats.py mtproxy_web.py /usr/local/bin/
+sed -i 's/\r$//' /usr/local/bin/mtproxy_stats.py /usr/local/bin/mtproxy_web.py
 
 # ============================================
 # Create config directory
@@ -99,5 +91,4 @@ echo -e "${CYAN}─────────────────────�
 echo -e "  ${YELLOW}Just type:${NC} ${BOLD}${WHITE}mtproxy${NC}"
 echo ""
 echo -e "${GREEN}${BOLD}🎯 Quick Start:${NC} Just run ${BOLD}mtproxy${NC} to start managing your proxies!${NC}"
-echo -e "${YELLOW}🧦 SOCKS5 (non-Telegram): menu option 7${NC}"
 echo -e "${CYAN}════════════════════════════════════════════════════════════${NC}"
