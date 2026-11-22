@@ -67,7 +67,7 @@ WEB_DIR="/opt/mtproxy-web"
 WEB_UPDATED=0
 if [ -d "$WEB_DIR" ]; then
     echo "🌐 Updating web proxy engine..."
-    for f in worker.js server.mjs node-ws.mjs cf-sockets.mjs LICENSE-TWP; do
+    for f in worker.js server.mjs node-ws.mjs; do
         if curl -fs -o "$WEB_DIR/$f.new" "https://raw.githubusercontent.com/Mahersaber2024/MTProxy-Advanced-/main/webproxy/$f"; then
             mv -f "$WEB_DIR/$f.new" "$WEB_DIR/$f"
         else

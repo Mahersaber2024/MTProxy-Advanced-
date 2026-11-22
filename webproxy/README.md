@@ -1,22 +1,21 @@
-# Web Proxy engine (TWP)
+# Web Proxy engine
 
-This folder runs the **Telegram WEB proxy** protocol on your own server or on Cloudflare Workers.
+Runs the **Telegram WEB proxy** (`tg://webproxy`) on your own server or on Cloudflare Workers.
 
 | File | Purpose |
 | --- | --- |
-| `worker.js` | Upstream [TWP v2.3](https://github.com/Qorvhex/TWP) (MIT, see `LICENSE-TWP`). Byte-for-byte unmodified; this is also the file you deploy to Cloudflare. |
-| `server.mjs` | Node.js server (no npm dependencies, Node 18+). Loads `worker.js` and provides what Cloudflare normally does. |
-| `cf-sockets.mjs` | `cloudflare:sockets` replacement built on `node:net`. |
-| `node-ws.mjs` | Minimal RFC 6455 WebSocket server (`WebSocketPair` replacement). |
-| `test/e2e.test.mjs` | End-to-end test: bridge → session → WebSocket → Obfuscated2 relay to a fake DC. |
+| `worker.js` | The engine: bridge page, session API, WebSocket carrier, Obfuscated2 relay to the Telegram datacenters, admin page. One file; it is also exactly what gets deployed to Cloudflare Workers. |
+| `server.mjs` | Node.js host for `worker.js` (no npm dependencies, Node 18+): TCP via `node:net`, HTTP/WebSocket glue. |
+| `node-ws.mjs` | Minimal RFC 6455 WebSocket server used by `server.mjs`. |
+| `test/e2e.test.mjs` | End-to-end test with a fake datacenter. |
 
-## How self-hosting works
+## How it works
 
-`server.mjs` generates `worker.node.mjs` from `worker.js` at startup by swapping exactly two things
-(the `cloudflare:sockets` import and the WebSocket-upgrade response) and aborts if either is not found,
-so an upstream change can never be silently mis-patched. Updating TWP = replace `worker.js`.
+1. Telegram opens `https://<host>/?bridge=<capability>` in a hidden WebView; the capability is an HMAC of the host name keyed with your secret.
+2. The page served there (the *bridge*) talks to the app and to the server over an HTTPS session call plus one or more WebSocket carriers.
+3. Over a carrier the app multiplexes streams (OPEN / DATA / CLOSE / WINDOW frames). For each stream the server connects to a Telegram datacenter and re-keys the Obfuscated2 transport: client traffic is decrypted with a key derived from your secret and re-encrypted for the datacenter; the datacenter's replies are already encrypted for the client and pass through untouched.
 
-TLS is terminated by nginx; the Node process listens on `127.0.0.1:8787` only.
+`worker.js` only needs two platform functions (`connect` and `accept`), so the same code runs on Cloudflare (`cloudflare:sockets`, `WebSocketPair`) and on Node (`server.mjs`).
 
 ## Run by hand
 
@@ -28,13 +27,15 @@ SECRET=$(openssl rand -hex 16) ADMIN=my-panel PUBLIC_HOST=proxy.example.com node
 | Variable | Meaning |
 | --- | --- |
 | `SECRET` | 32 hex chars (or `dd` + 32 hex) |
-| `ADMIN` | secret dashboard path; `/` then serves a plain static page |
-| `MAX_DIALS` | streams per carrier lane (default 45) |
+| `ADMIN` | secret admin-page path; `/` then serves the built-in cover site |
+| `MAX_DIALS` | streams per carrier connection (default 45) |
+| `DECOY` | optional: URL of a website you own, shown to visitors instead of the built-in cover site |
+| `SITE_NAME` | optional: brand name used by the built-in cover site (default: derived from the domain) |
 | `PORT` / `HOST` | listen address (default `8787` / `127.0.0.1`) |
 | `PUBLIC_HOST` | public domain used for the bridge capability (default: `Host` header) |
 
 ## Test
 
 ```bash
-node --test webproxy/test/e2e.test.mjs    # Node 22+ (uses the built-in WebSocket client)
+node --test webproxy/test/e2e.test.mjs    # Node 22+
 ```

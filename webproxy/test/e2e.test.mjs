@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { createTwpServer } from '../server.mjs';
+import { createWebServer } from '../server.mjs';
+import { Readable, Writable } from 'node:stream';
 
 const SECRET = '00112233445566778899aabbccddeeff';
 const HOST = 'proxy.example.test';
@@ -40,9 +41,8 @@ function request(port, { method = 'GET', url = '/', headers = {}, body } = {}) {
   });
 }
 
-async function start(extraEnv = {}) {
-  const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'twp-test-'));
-  const server = await createTwpServer({ env: { SECRET, ADMIN: 'panel-x', ...extraEnv }, buildDir });
+async function start(extraEnv = {}, connect) {
+  const server = createWebServer({ env: { SECRET, ADMIN: 'panel-x', ...extraEnv }, ...(connect ? { connect } : {}) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, port: server.address().port };
 }
@@ -58,8 +58,10 @@ test('stealth root, admin dashboard and 404s', async () => {
     assert.equal(admin.status, 200);
     assert.ok(admin.body.toString().includes(SECRET));
 
-    assert.equal((await request(port, { url: '/nope' })).status, 404);
-    assert.equal((await request(port, { url: '/?bridge=bad' })).status, 404);
+    assert.equal((await request(port, { url: '/?bridge=bad' })).status, 200); // wrong capability just looks like a visit
+    const bad = await request(port, { url: '/?bridge=' + 'A'.repeat(43) });
+    assert.equal(bad.status, 200);
+    assert.ok(!bad.body.toString().includes('tproxy'));
     assert.equal((await request(port, { url: '/api/v1/session', method: 'POST' })).status, 404);
   } finally {
     server.close();
@@ -67,8 +69,6 @@ test('stealth root, admin dashboard and 404s', async () => {
 });
 
 test('bridge -> session -> websocket -> obfuscated2 relay to a (fake) DC', async () => {
-  const { server, port } = await start();
-
   // Fake Telegram DC: decrypts what the worker re-encrypted and answers.
   const secret16 = Buffer.from(SECRET, 'hex');
   const clientPlain = Buffer.from('hello telegram dc, this is an mtproto payload!!');
@@ -90,24 +90,19 @@ test('bridge -> session -> websocket -> obfuscated2 relay to a (fake) DC', async
     });
   });
   await new Promise((r) => dc.listen(0, '127.0.0.1', r));
-  globalThis.__twpConnectHook = () => {
+  const connect = async () => {
     const sock = net.connect(dc.address().port, '127.0.0.1');
-    const { Readable, Writable } = require_streams();
-    return {
-      opened: new Promise((res, rej) => { sock.once('connect', () => res({})); sock.once('error', rej); }),
-      closed: new Promise((res) => sock.once('close', res)),
-      readable: Readable.toWeb(sock),
-      writable: Writable.toWeb(sock),
-      close() { sock.destroy(); },
-    };
+    await new Promise((res, rej) => { sock.once('connect', res); sock.once('error', rej); });
+    return { readable: Readable.toWeb(sock), writable: Writable.toWeb(sock), close: () => sock.destroy() };
   };
+  const { server, port } = await start({}, connect);
 
   try {
     // 1) bridge page, capability = HMAC-SHA256(secret, "tdesktop-web-proxy-bridge-v1\n" + host)
     const cap = crypto.createHmac('sha256', Buffer.from(SECRET, 'hex')).update(`tdesktop-web-proxy-bridge-v1\n${HOST}`).digest('base64url');
     const bridge = await request(port, { url: `/?bridge=${cap}` });
     assert.equal(bridge.status, 200);
-    const boot = /BOOT=("[^"]+")/.exec(bridge.body.toString());
+    const boot = /"boot":("[^"]+")/.exec(bridge.body.toString());
     assert.ok(boot, 'bootstrap token present in bridge html');
     const bootToken = JSON.parse(boot[1]);
 
@@ -168,7 +163,6 @@ test('bridge -> session -> websocket -> obfuscated2 relay to a (fake) DC', async
     assert.deepEqual(ctr(downKey, downIv).update(received), dcReply);
     ws.close();
   } finally {
-    delete globalThis.__twpConnectHook;
     dc.close();
     server.close();
   }
@@ -190,5 +184,65 @@ test('websocket with a bad token is rejected', async () => {
   }
 });
 
-import { Readable, Writable } from 'node:stream';
-function require_streams() { return { Readable, Writable }; }
+
+test('decoy: mirrors a real site, hides the proxy, falls back when it is down', async () => {
+  const site = http.createServer((req, res) => {
+    req.url = req.url.split('?')[0];
+    if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<a href="http://${req.headers.host}/about">about</a> <a href="//${req.headers.host}/x">x</a> Real Site (host: ${req.headers.host.split(':')[0]})`); }
+    if (req.url === '/old') { res.writeHead(301, { location: `http://${req.headers.host}/about` }); return res.end(); }
+    if (req.url === '/about') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('about page'); }
+    res.writeHead(404, { 'content-type': 'text/plain' }); res.end('nothing here');
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${site.address().port}`;
+  const { server, port } = await start({ DECOY: origin });
+  try {
+    const root = await request(port);
+    assert.equal(root.status, 200);
+    assert.match(root.body.toString(), /Real Site/);
+    assert.ok(root.body.toString().includes(`https://${HOST}/about`), 'upstream host rewritten');
+    assert.ok(root.body.toString().includes(`https://${HOST}/x`), 'protocol-relative url rewritten');
+    assert.ok(root.body.toString().includes('(host: 127.0.0.1)'), 'bare hostname text left alone');
+    assert.ok(!root.body.toString().includes('127.0.0.1:'));
+    assert.equal((await request(port, { url: '/about' })).body.toString(), 'about page');
+    const redir = await request(port, { url: '/old' });
+    assert.equal(redir.status, 301);
+    assert.equal(redir.headers.location, `https://${HOST}/about`);
+    const missing = await request(port, { url: '/does-not-exist' });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.toString(), 'nothing here');             // the real site's own 404
+    const probe = await request(port, { url: '/?bridge=' + 'A'.repeat(43) });
+    assert.match(probe.body.toString(), /Real Site/);                   // wrong capability looks like a normal visit
+    assert.equal((await request(port, { url: '/panel-x' })).body.toString().includes(SECRET), true); // admin still works
+    assert.equal((await request(port, { url: '/api/v1/session', method: 'POST' })).status, 404);
+    site.close();
+    const down = await request(port);                                   // decoy unreachable -> built-in page
+    assert.equal(down.status, 200);
+    assert.match(down.body.toString(), /class="brand" href="\/">Example</);
+  } finally {
+    server.close(); site.close();
+  }
+});
+
+test('built-in cover site: themed pages, assets, real 404, HEAD', async () => {
+  const { server, port } = await start();
+  try {
+    for (const url of ['/', '/about', '/contact', '/privacy', '/news', '/news/phone-battery-health-2026', '/category/security', '/search?q=wifi', '/feed.xml', '/assets/style.css', '/favicon.svg', '/robots.txt', '/sitemap.xml']) {
+      const r = await request(port, { url });
+      assert.equal(r.status, 200, url);
+    }
+    const home = await request(port);
+    assert.match(home.body.toString(), /class="brand" href="\/">Example</);            // brand from proxy.example.test
+    assert.ok(home.body.toString().includes('href="/assets/style.css"'));
+    const nf = await request(port, { url: '/no-such-page' });
+    assert.equal(nf.status, 404);
+    assert.match(nf.body.toString(), /Page not found/);
+    assert.ok(nf.body.toString().includes('/assets/style.css'));          // 404 is styled like the rest of the site
+    const head = await request(port, { url: '/about', method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(head.body.length, 0);
+    assert.ok(!(await request(port, { url: '/api/v1/ws' })).body.toString().includes('tproxy'));
+  } finally {
+    server.close();
+  }
+});

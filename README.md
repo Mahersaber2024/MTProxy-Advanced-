@@ -42,13 +42,13 @@ bash <(curl -Ls https://raw.githubusercontent.com/Mahersaber2024/MTProxy-Advance
 
 Besides classic MTProto proxies, the manager can run Telegram's official **WEB proxy**
 (`tg://webproxy?server=...&secret=...`, Android 12.10+ / Desktop 7.1+) using the
-[TWP](https://github.com/Qorvhex/TWP) engine (MIT, `webproxy/worker.js` is unmodified).
+built-in engine in `webproxy/`.
 Open `mtproxy` → **7. Web Proxy**:
 
 | Mode | What it does |
 | --- | --- |
-| **Self-hosted** | Installs Node.js + nginx + Let's Encrypt, runs TWP as the `mtproxy-web` service behind your own domain. |
-| **Cloudflare Worker** | Uploads `worker.js` to your Cloudflare account via API (or gives you a manual guide + link builder). |
+| **Self-hosted** | Installs Node.js + nginx + Let's Encrypt, runs the engine as the `mtproxy-web` service behind your own domain. |
+| **Cloudflare Worker** | Uploads `worker.js` to your Cloudflare account via API, optionally on **your own domain** instead of `workers.dev` (the domain must be a zone in that account), or gives you a manual guide + link builder. |
 
 Self-hosted notes:
 - You need a **domain** pointing to the server; Telegram always uses `https://<domain>:443`.
