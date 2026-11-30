@@ -1,23 +1,6 @@
 #!/usr/bin/env python3
-# mtproxy_stats.py - Statistics module for MTProxy (v2 - accurate usage accounting)
-#
-# What was broken in v1 and is fixed here:
-#  1) Traffic regex only accepted "MB"/"GB". mtprotoproxy also prints B/KB/TB
-#     (and "0.00 MB" for small traffic) -> usage always showed "0 B".
-#  2) v1 SUMMED every periodic stats snapshot. Those snapshots are CUMULATIVE
-#     totals, not deltas, so summing 24h of logs gave nonsense numbers.
-#     Now we take the latest snapshot per proxy.
-#  3) Every add/remove/tag restarts the service, which resets mtprotoproxy's
-#     in-memory counters to zero. v1 had no persistence -> usage back to 0.
-#     Now counters are persisted in /etc/mtpulse/usage.json and resets are
-#     detected (counter went backwards) and carried over as a baseline.
-#  4) "Online" read only the last 10 minutes while mtprotoproxy's default
-#     STATS_PRINT_PERIOD is 600s, so the window was frequently empty.
-#     ensure_stats_config() forces STATS_PRINT_PERIOD = 60.
-#  5) Proxy names were interpolated into regexes unescaped, and the journal was
-#     re-read 3x per proxy per refresh. Now: one cached pass, names escaped.
-#  6) get_connection_count() passed a list to shell=True (only the first item
-#     ran). Fixed.
+# mtproxy_stats.py
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import os
 import re
@@ -29,16 +12,14 @@ import subprocess
 CONFIG_DIR = "/etc/mtpulse"
 USAGE_DB = f"{CONFIG_DIR}/usage.json"
 SERVICE_NAME = "mtprotoproxy"
-# per-port instances created by the manager: mtproxy-inst@<bind>_<port>.service
 INSTANCE_UNIT_GLOB = "mtproxy-inst@*.service"
 
 
 def _journal_units():
-    """journalctl args covering the legacy service AND every port instance."""
     return ['-u', f"{SERVICE_NAME}.service", '-u', INSTANCE_UNIT_GLOB]
 PROXY_DIR = "/opt/mtprotoproxy"
-CACHE_TTL = 5          # seconds - avoid hammering journalctl on every redraw
-DEFAULT_PERIOD = 60    # stats print period we enforce in config.py
+CACHE_TTL = 5
+DEFAULT_PERIOD = 60
 
 
 class Colors:
@@ -54,7 +35,6 @@ class Colors:
     BOLD = '\033[1m'
 
 
-# "Proxy-1: 17 connects (3 current), 0.66 MB, 723 msgs"
 STAT_RE = re.compile(
     r'^(?P<user>[^:]{1,64}):\s+(?P<connects>\d+)\s+connects\s+'
     r'\((?P<current>\d+)\s+current\)\s*,\s*'
@@ -73,7 +53,6 @@ UNITS = {
 _cache = {"ts": 0.0, "data": {}}
 
 
-# ---------------------------------------------------------------- persistence
 def _load_db():
     try:
         with open(USAGE_DB, 'r') as f:
@@ -105,9 +84,7 @@ def _blank_user():
     }
 
 
-# ------------------------------------------------------------- journal parser
 def _stats_period():
-    """Read STATS_PRINT_PERIOD from mtprotoproxy config.py (default 60)."""
     try:
         with open(f"{PROXY_DIR}/config.py", 'r') as f:
             m = re.search(r'STATS_PRINT_PERIOD\s*=\s*(\d+)', f.read())
@@ -119,7 +96,6 @@ def _stats_period():
 
 
 def _read_journal(since_epoch):
-    """Return list of (epoch, message) tuples for the proxy service."""
     if since_epoch and since_epoch > 0:
         since = f"@{int(since_epoch)}"
     else:
@@ -142,7 +118,6 @@ def _read_journal(since_epoch):
             ts = float(head)
         except ValueError:
             continue
-        # strip "host process[pid]: " prefix
         idx = rest.find(']: ')
         if idx != -1:
             msg = rest[idx + 3:]
@@ -153,10 +128,6 @@ def _read_journal(since_epoch):
 
 
 def get_all_stats(force=False):
-    """
-    Parse new journal entries, fold them into the persistent usage DB and
-    return {proxy_name: stats}. Cumulative counters survive service restarts.
-    """
     now = time.time()
     if not force and (now - _cache["ts"]) < CACHE_TTL and _cache["data"]:
         return _cache["data"]
@@ -182,8 +153,6 @@ def get_all_stats(force=False):
 
         u = users.setdefault(name, _blank_user())
 
-        # Service restarted -> counters went back to (near) zero.
-        # Carry the last known totals over into the baseline.
         if octets < u["last_octets"] or connects < u["last_connects"]:
             u["base_octets"] += u["last_octets"]
             u["base_connects"] += u["last_connects"]
@@ -222,12 +191,10 @@ def get_all_stats(force=False):
 
 
 def flush_stats():
-    """Persist current counters. Call this BEFORE restarting the service."""
     get_all_stats(force=True)
 
 
 def reset_usage(proxy_name=None):
-    """Reset stored usage for one proxy, or all of them."""
     db = _load_db()
     if proxy_name:
         db["users"].pop(proxy_name, None)
@@ -239,10 +206,6 @@ def reset_usage(proxy_name=None):
 
 
 def ensure_stats_config(proxy_dir=PROXY_DIR):
-    """
-    Force STATS_PRINT_PERIOD = 60 in mtprotoproxy config.py so stats show up
-    every minute instead of every 10 minutes. Returns True if file changed.
-    """
     path = f"{proxy_dir}/config.py"
     if not os.path.exists(path):
         return False
@@ -264,7 +227,6 @@ def ensure_stats_config(proxy_dir=PROXY_DIR):
     return False
 
 
-# ------------------------------------------------------- backwards-compatible
 def get_active_users_for_proxy(proxy_name):
     return get_all_stats().get(proxy_name, {}).get('online', 0)
 
@@ -305,7 +267,6 @@ def format_bytes(bytes_value):
 
 
 def get_connection_count(port):
-    """Established TCP connections on a port (fixed: proper shell command)."""
     try:
         res = subprocess.run(
             f"ss -tan state established | grep -c ':{shlex.quote(str(port))} '",
@@ -315,14 +276,13 @@ def get_connection_count(port):
         return 0
 
 
-# ------------------------------------------------------- real online (unique IPs)
-# mtprotoproxy's own "current" figure (from its stats log line) counts open
-# sockets, not distinct clients - a single phone can hold several parallel
-# connections to the proxy (media downloads, DC pooling, etc.), so "current"
-# overcounts how many people are actually online. These helpers read live
-# ESTABLISHED connections straight from the kernel via `ss` and dedupe by
-# remote IP, giving an accurate "how many distinct clients are connected".
 _ss_cache = {"ts": 0.0, "rows": []}
+
+
+def _split_ss_fields(fields):
+    if fields[0].isdigit() and fields[1].isdigit():
+        return fields[2], fields[3]
+    return fields[3], fields[4]
 
 
 def _established_rows(force=False):
@@ -338,19 +298,15 @@ def _established_rows(force=False):
     rows = []
     for line in out.splitlines():
         fields = line.split()
-        if len(fields) < 5:
+        if len(fields) < 4:
             continue
-        rows.append((fields[3], fields[4]))  # (local addr:port, peer addr:port)
+        rows.append(_split_ss_fields(fields))
     _ss_cache["ts"] = now
     _ss_cache["rows"] = rows
     return rows
 
 
 def get_established_ips(port, bind=""):
-    """Unique remote IPs with a live ESTABLISHED connection to this local
-    port (optionally restricted to one bind/local IP). This is the real,
-    dedupe-by-client count - unlike mtprotoproxy's 'current', it won't count
-    one client's several parallel connections as several online users."""
     port = str(port).strip()
     bind = (bind or '').strip()
     ips = set()
@@ -367,9 +323,6 @@ def get_established_ips(port, bind=""):
 
 
 def record_unique_peak(name, count):
-    """Persist the highest unique-client count ever seen for this proxy and
-    return it. Called every time we sample the live count, so the peak
-    builds up accurately over repeated menu refreshes."""
     db = _load_db()
     u = db["users"].setdefault(name, _blank_user())
     if count > u.get("peak_unique", 0):

@@ -7,7 +7,6 @@ Runs the **Telegram WEB proxy** (`tg://webproxy`) on your own server or on Cloud
 | `worker.js` | The engine: bridge page, session API, WebSocket carrier, Obfuscated2 relay to the Telegram datacenters, admin page. One file; it is also exactly what gets deployed to Cloudflare Workers. |
 | `server.mjs` | Node.js host for `worker.js` (no npm dependencies, Node 18+): TCP via `node:net`, HTTP/WebSocket glue. |
 | `node-ws.mjs` | Minimal RFC 6455 WebSocket server used by `server.mjs`. |
-| `test/e2e.test.mjs` | End-to-end test with a fake datacenter. |
 
 ## How it works
 
@@ -33,9 +32,3 @@ SECRET=$(openssl rand -hex 16) ADMIN=my-panel PUBLIC_HOST=proxy.example.com node
 | `SITE_NAME` | optional: brand name used by the built-in cover site (default: derived from the domain) |
 | `PORT` / `HOST` | listen address (default `8787` / `127.0.0.1`) |
 | `PUBLIC_HOST` | public domain used for the bridge capability (default: `Host` header) |
-
-## Test
-
-```bash
-node --test webproxy/test/e2e.test.mjs    # Node 22+
-```

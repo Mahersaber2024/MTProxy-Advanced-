@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-# mtproxy_socks.py - SOCKS5 proxy manager (non-Telegram usage)
-# Runs alongside MTProto proxy as its own systemd service: mtsocks
-# Accepts the ip:port:user:pass format, e.g. 143.14.59.117:823:proxyuser:proxyuser1
+# mtproxy_socks.py
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import os
 import re
@@ -46,7 +45,6 @@ def _ask(prompt):
     return input(f"{Colors.BOLD}{Colors.PURPLE}{prompt}{Colors.NC}").strip()
 
 
-# ------------------------------------------------------------------ config io
 def load_socks():
     if not os.path.exists(SOCKS_FILE):
         return {"socks": {}}
@@ -109,7 +107,6 @@ def service_status():
 
 
 def reload_service(restart=False):
-    """SIGHUP reloads users without dropping live sessions; restart if needed."""
     if service_status() == "not_installed":
         return
     if restart or service_status() != "active":
@@ -133,11 +130,9 @@ def rand_str(n=10):
     return ''.join(random.choices(string.ascii_lowercase + string.digits, k=n))
 
 
-# -------------------------------------------------------------------- install
 def install():
     print(f"{Colors.CYAN}📦 Installing SOCKS5 service...{Colors.NC}")
     if not os.path.exists(SERVER_BIN):
-        # try to find the server next to this module
         here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'socks5_server.py')
         if os.path.exists(here):
             shutil.copyfile(here, SERVER_BIN)
@@ -175,7 +170,6 @@ WantedBy=multi-user.target
     return True
 
 
-# ----------------------------------------------------------------- formatting
 def socks_link(entry):
     return (f"socks5://{entry['username']}:{entry['password']}"
             f"@{entry.get('server') or '0.0.0.0'}:{entry['port']}")
@@ -226,7 +220,6 @@ def list_socks(cfg=None, show_links=True):
     return ids
 
 
-# ----------------------------------------------------------------- operations
 PASTE_RE = re.compile(
     r'^(?:socks5?h?://)?(?:(?P<u1>[^:@/\s]+):(?P<p1>[^:@/\s]+)@)?'
     r'(?P<host>\[[0-9a-fA-F:]+\]|[^:@/\s]+):(?P<port>\d{1,5})'
@@ -234,7 +227,6 @@ PASTE_RE = re.compile(
 
 
 def parse_paste(text):
-    """Accept ip:port:user:pass, socks5://user:pass@ip:port, or ip:port."""
     m = PASTE_RE.match(text.strip())
     if not m:
         return None
@@ -292,7 +284,6 @@ def add_socks():
 
     name = _ask(f"Name (Enter = Socks-{len(entries)+1}): ") or f"Socks-{len(entries)+1}"
 
-    # conflict checks
     for sid, e in entries.items():
         if int(e.get('port', 0)) == port and e.get('username') == username:
             print(f"{Colors.RED}❌ {username} already exists on port {port}.{Colors.NC}")
@@ -441,7 +432,6 @@ def service_menu():
 
 
 def test_socks():
-    """Verify a proxy actually works end to end."""
     clear_screen()
     print(f"{Colors.BOLD}{Colors.GREEN}🧪 Test SOCKS5 Proxy{Colors.NC}")
     print(f"{Colors.CYAN}─────────────────────────────────────────────────────────────────{Colors.NC}")

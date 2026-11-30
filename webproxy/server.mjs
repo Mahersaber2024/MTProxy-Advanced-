@@ -1,19 +1,6 @@
 #!/usr/bin/env node
-// server.mjs - run the web proxy engine (worker.js) on your own server with plain Node.js.
-//
-// worker.js is written against a tiny "platform" interface; here it is implemented with node:net
-// (TCP to the datacenters) and node-ws.mjs (WebSocket carrier). TLS is expected to be terminated
-// by a reverse proxy (nginx/Caddy); this process listens on 127.0.0.1 by default.
-//
-// Environment (same names as the Cloudflare Worker variables):
-//   SECRET       16-byte hex secret (or dd + 32 hex)          [required]
-//   ADMIN        secret URL path of the admin page            [recommended]
-//   MAX_DIALS    streams per carrier connection (default 45)
-//   DECOY        URL of a real public website to show instead of the built-in placeholder page
-// Server only:
-//   PORT         listen port (default 8787)
-//   HOST         listen address (default 127.0.0.1)
-//   PUBLIC_HOST  public domain used to verify the bridge capability (default: Host header)
+// webproxy\server.mjs
+// NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import http from 'node:http';
 import net from 'node:net';
@@ -24,11 +11,10 @@ import { pathToFileURL } from 'node:url';
 import { NodeWebSocket } from './node-ws.mjs';
 import worker from './worker.js';
 
-if (!globalThis.crypto) globalThis.crypto = webcrypto; // Node 18
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const MAX_BODY = 1024 * 1024;
 
-/** TCP connection with the same shape the engine expects: { readable, writable, close() } */
 function tcpConnect(hostname, port, timeoutMs) {
   return new Promise((resolve, reject) => {
     const socket = new net.Socket();
@@ -80,8 +66,6 @@ function rawReply(socket, status, headers, body) {
 export function createWebServer({ env = process.env, connect = tcpConnect, log = () => {} } = {}) {
   const stats = { active: 0, total: 0 };
 
-  // The engine returns { response, socket } from accept(); we keep the socket on a marker response
-  // and finish the HTTP upgrade ourselves once the engine has attached its listeners.
   const engine = worker.createEngine({
     connect,
     accept(_request, subprotocol) {

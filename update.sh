@@ -1,23 +1,20 @@
 #!/bin/bash
-# update.sh - Update MTProxy Manager to latest version
+# update.sh
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 echo "🔄 Updating MTProxy Manager..."
 
-# Check if running as root
 if [ "$EUID" -ne 0 ]; then 
     echo "❌ Please run as root (sudo)"
     exit 1
 fi
 
-# Define paths
 INSTALL_DIR="/usr/local/bin"
 CONFIG_DIR="/etc/mtpulse"
 BACKUP_DIR="/tmp/mtproxy_backup_$(date +%Y%m%d_%H%M%S)"
 
-# Create backup directory
 mkdir -p "$BACKUP_DIR"
 
-# Backup current files
 echo "📦 Backing up current files..."
 if [ -f "$INSTALL_DIR/mtproxy.py" ]; then
     cp "$INSTALL_DIR/mtproxy.py" "$BACKUP_DIR/"
@@ -29,13 +26,11 @@ if [ -f "$INSTALL_DIR/mtproxy" ]; then
     cp "$INSTALL_DIR/mtproxy" "$BACKUP_DIR/"
 fi
 
-# Backup config
 if [ -f "$CONFIG_DIR/proxies.json" ]; then
     echo "📦 Backing up configuration..."
     cp "$CONFIG_DIR/proxies.json" "$BACKUP_DIR/proxies.json.bak"
 fi
 
-# Download new files
 echo "📥 Downloading new version..."
 curl -s -o "$INSTALL_DIR/mtproxy.py" https://raw.githubusercontent.com/Mahersaber2024/MTProxy-Advanced-/main/mtproxy.py
 if [ $? -ne 0 ]; then
@@ -56,7 +51,6 @@ for f in mtproxy_stats.py mtproxy_socks.py socks5_server.py mtproxy_web.py; do
     chmod +x "$INSTALL_DIR/$f"
 done
 
-# Refresh the web proxy engine if it is installed on this server
 WEB_DIR="/opt/mtproxy-web"
 WEB_UPDATED=0
 if [ -d "$WEB_DIR" ]; then
@@ -72,13 +66,10 @@ if [ -d "$WEB_DIR" ]; then
     WEB_UPDATED=1
 fi
 
-# Make executable
 chmod +x "$INSTALL_DIR/mtproxy.py"
 
-# Replace the main executable with the new Python script
 echo "🔄 Updating main executable..."
 if [ -f "$INSTALL_DIR/mtproxy" ]; then
-    # Backup old version if not already backed up
     if [ ! -f "$BACKUP_DIR/mtproxy" ]; then
         cp "$INSTALL_DIR/mtproxy" "$BACKUP_DIR/"
     fi
@@ -86,14 +77,12 @@ fi
 cp "$INSTALL_DIR/mtproxy.py" "$INSTALL_DIR/mtproxy"
 chmod +x "$INSTALL_DIR/mtproxy"
 
-# Restart SOCKS5 service if installed
 if [ -f /etc/systemd/system/mtsocks.service ]; then
     echo "🔄 Restarting SOCKS5 service..."
     systemctl daemon-reload
     systemctl restart mtsocks 2>/dev/null
 fi
 
-# Restart service if running
 if systemctl is-active --quiet mtprotoproxy; then
     echo "🔄 Restarting proxy service..."
     systemctl restart mtprotoproxy
@@ -107,7 +96,6 @@ if [ "$WEB_UPDATED" = "1" ] && systemctl is-active --quiet mtproxy-web; then
     systemctl restart mtproxy-web
 fi
 
-# Clean up old backups (keep last 5)
 echo "🧹 Cleaning up old backups..."
 ls -t /tmp/mtproxy_backup_* 2>/dev/null | tail -n +6 | xargs rm -rf 2>/dev/null
 

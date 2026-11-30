@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-# socks5_server.py - lightweight SOCKS5 server for MTProxy Manager
-# RFC 1928 (SOCKS5) + RFC 1929 (username/password auth), asyncio, no deps.
-# Reads /etc/mtpulse/socks.json, writes real per-user traffic to
-# /etc/mtpulse/socks_usage.json (this is where usage numbers actually come
-# from - counted on the wire, not scraped from logs).
+# socks5_server.py
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import asyncio
 import json
@@ -38,10 +35,10 @@ REP_CMD_UNSUPPORTED = 0x07
 REP_ATYP_UNSUPPORTED = 0x08
 
 state = {
-    "entries": {},     # sid -> entry
-    "by_port": {},     # port -> {username: (password, sid)}
-    "live": {},        # sid -> {"up","down","connects","current","peak","ips"}
-    "base": {},        # sid -> persisted totals
+    "entries": {},
+    "by_port": {},
+    "live": {},
+    "base": {},
     "servers": [],
     "dirty": False,
 }
@@ -51,7 +48,6 @@ def log(*a):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
 
 
-# ------------------------------------------------------------------- config io
 def load_config():
     try:
         with open(SOCKS_FILE, 'r') as f:
@@ -124,7 +120,6 @@ async def flusher():
         flush_usage()
 
 
-# ------------------------------------------------------------------- protocol
 async def readexact(reader, n):
     return await reader.readexactly(n)
 

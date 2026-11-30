@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# install.sh
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
+
 set -e
 
 APP_DIR="/opt/mtproto-proxy-manager"
@@ -18,16 +21,10 @@ BOLD='\033[1m'
 echo -e "${BOLD}${CYAN}🚀 Installing MTProxy Manager...${NC}"
 echo ""
 
-# ============================================
-# Install prerequisites
-# ============================================
 export DEBIAN_FRONTEND=noninteractive
 apt update
 apt install -y git python3 python3-pip curl wget xxd figlet
 
-# ============================================
-# Clone or update the project
-# ============================================
 if [ ! -d "$APP_DIR/.git" ]; then
   rm -rf "$APP_DIR"
   git clone --depth 1 "$REPO_URL" "$APP_DIR" || {
@@ -44,9 +41,6 @@ fi
 
 cd "$APP_DIR"
 
-# ============================================
-# Install Python dependencies
-# ============================================
 echo -e "${BLUE}📦 Installing Python dependencies...${NC}"
 
 if pip3 install --break-system-packages requests python-dotenv 2>/dev/null; then
@@ -56,12 +50,8 @@ else
   pip3 install --user requests python-dotenv
 fi
 
-# ============================================
-# Install management scripts
-# ============================================
 echo -e "${BLUE}📋 Installing management script...${NC}"
 
-# کپی فایل اصلی + ماژول آمار + SOCKS5 + ماژول Web Proxy
 cp -f mtproxy.py /usr/local/bin/mtproxy
 for f in mtproxy_stats.py mtproxy_socks.py socks5_server.py mtproxy_web.py; do
   cp -f "$f" "/usr/local/bin/$f"
@@ -72,18 +62,11 @@ done
 sed -i 's/\r$//' /usr/local/bin/mtproxy
 chmod +x /usr/local/bin/mtproxy
 
-# اضافه کردن مسیر پروژه به PYTHONPATH برای اطمینان کامل
 echo "export PYTHONPATH=\"\$PYTHONPATH:$APP_DIR\"" > /etc/profile.d/mtproxy.sh
 chmod +x /etc/profile.d/mtproxy.sh
 
-# ============================================
-# Create config directory
-# ============================================
 mkdir -p /etc/mtpulse
 
-# ============================================
-# Run the script to install the proxy automatically
-# ============================================
 echo -e "${BLUE}🔧 Setting up MTProto Proxy...${NC}"
 python3 /usr/local/bin/mtproxy --setup
 

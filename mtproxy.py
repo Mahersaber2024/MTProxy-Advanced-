@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# mtproxy.py - MTProxy Manager for MTProto Proxy (Python Version)
+# mtproxy.py
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import os
 import sys
@@ -13,7 +14,6 @@ import mtproxy_stats
 import mtproxy_socks
 import mtproxy_web
 
-# ========== Settings ==========
 VERSION = "3.5.0"
 SPONSOR_NAME = "JadeTunnel"
 SPONSOR_LINK = "https://t.me/jadetunnell"
@@ -24,14 +24,10 @@ CONFIG_DIR = "/etc/mtpulse"
 PROXIES_FILE = f"{CONFIG_DIR}/proxies.json"
 SETTINGS_FILE = f"{CONFIG_DIR}/settings.json"
 SERVICE_NAME = "mtprotoproxy"
-# Per-proxy port support: every distinct bind-IP:port pair runs as its own
-# systemd instance, because one mtprotoproxy process = one listening port.
 INSTANCE_DIR = f"{CONFIG_DIR}/instances"
-INSTANCE_UNIT = "mtproxy-inst"                      # mtproxy-inst@<key>.service
+INSTANCE_UNIT = "mtproxy-inst"
 INSTANCE_UNIT_FILE = f"/etc/systemd/system/{INSTANCE_UNIT}@.service"
-# ===============================
 
-# Colors (ANSI escape codes)
 class Colors:
     RED = '\033[0;31m'
     GREEN = '\033[0;32m'
@@ -144,15 +140,10 @@ def generate_secret():
     return subprocess.run(['xxd', '-ps'], input=key_bytes, capture_output=True).stdout.decode().strip()
 
 def restart_service(config=None):
-    """Rewrite every per-port instance config and restart the instances.
-
-    Usage counters are persisted BEFORE restarting - mtprotoproxy zeroes its
-    in-memory stats on every restart, which is why usage kept showing 0 B."""
     sync_instances(config, force_restart=True)
 
 
 def get_proxy_status():
-    """Active when at least one per-port instance is running."""
     keys = list(group_instances(load_proxies()))
     if keys:
         for key in keys:
@@ -185,7 +176,6 @@ def get_proxy_link(proxy):
     return f"tg://proxy?server={server}&port={port}&secret={full_secret}"
 
 def list_proxies(config, show_status=True, show_links=False):
-    """Display list of proxies with online/offline user statistics and traffic"""
     proxies = config.get('proxies', {})
     if not proxies:
         print(f"{Colors.YELLOW}⚠️ No proxies configured.{Colors.NC}")
@@ -196,12 +186,8 @@ def list_proxies(config, show_status=True, show_links=False):
     
     ids = []
     labels = []
-    # status is per port now, cached per instance key
     status_cache = {}
-    # unique-client online count is also per instance key (same port = same
-    # kernel connections, regardless of which named proxy shares it)
     online_cache = {}
-    # Single cached journal pass for ALL proxies (was: 3 journalctl runs each)
     all_stats = mtproxy_stats.get_all_stats()
     
     for idx, (proxy_id, proxy) in enumerate(proxies.items(), 1):
@@ -211,7 +197,6 @@ def list_proxies(config, show_status=True, show_links=False):
         port = proxy.get('port', '')
         tag = proxy.get('tag')
         
-        # Get stats
         if not port:
             port = get_default_port()
         if not server:
@@ -219,21 +204,15 @@ def list_proxies(config, show_status=True, show_links=False):
             if not server:
                 server = get_public_ip()
         
-        # Stats: cumulative and restart-proof (persisted in /etc/mtpulse/usage.json)
         st = all_stats.get(name, {})
         connects = st.get('total_connects', 0)
         traffic_display = mtproxy_stats.format_bytes(st.get('total_bytes', 0))
         
-        # Status indicators (status of the instance serving this port)
         inst_key = proxy_instance_key(proxy)
         if inst_key not in status_cache:
             status_cache[inst_key] = "active" if instance_status(inst_key) == "active" else "inactive"
         status = status_cache[inst_key]
         
-        # "Online": real distinct clients (deduped by IP via `ss`), not the
-        # raw open-socket count mtprotoproxy's own log reports - one client
-        # can hold several parallel connections, which used to be counted
-        # as several separate "online" users.
         if inst_key not in online_cache:
             online_cache[inst_key] = len(mtproxy_stats.get_established_ips(
                 proxy_port(proxy), proxy_bind(proxy)))
@@ -244,7 +223,6 @@ def list_proxies(config, show_status=True, show_links=False):
         else:
             status_text = f"{Colors.RED}● Inactive{Colors.NC}"
         
-        # Color coding for online/offline
         online_color = Colors.GREEN if online > 0 else Colors.YELLOW
         peak_color = Colors.WHITE
         
@@ -253,13 +231,11 @@ def list_proxies(config, show_status=True, show_links=False):
         if bind_ip:
             server_text += f" (bind {bind_ip})"
         
-        # Display tag
         if tag:
             tag_display = f"🏷️ {Colors.MAGENTA}{tag}{Colors.NC}"
         else:
             tag_display = f"{Colors.YELLOW}No Tag{Colors.NC}"
         
-        # Show all stats
         label = (f"{idx}. {Colors.BOLD}{name}{Colors.NC} | {server_text} | {tag_display} | "
                 f"{status_text} | {Colors.BLUE}● Online: {online_color}{online}{Colors.NC} | "
                 f"{Colors.BLUE}● Peak: {peak_color}{peak}{Colors.NC} | "
@@ -276,7 +252,6 @@ def list_proxies(config, show_status=True, show_links=False):
     return ids, labels
 
 def list_proxies_for_tag(config):
-    """Display list of proxies showing full secret (without extra hints)"""
     proxies = config.get('proxies', {})
     if not proxies:
         print(f"{Colors.YELLOW}⚠️ No proxies configured.{Colors.NC}")
@@ -300,7 +275,6 @@ def list_proxies_for_tag(config):
         tag_text = f" 🏷️ {Colors.MAGENTA}{tag}{Colors.NC}" if tag else ""
         server_text = f"@ {server}:{port}" if server != 'default' else ""
         
-        # Show full secret (not shortened)
         label = f"{idx}. {Colors.BOLD}{name}{Colors.NC} | {server_text} | Secret: {Colors.WHITE}{secret}{Colors.NC} | {status_text}{tag_text}"
         labels.append(label)
         print(f"  {label}")
@@ -308,14 +282,7 @@ def list_proxies_for_tag(config):
     print(f"{Colors.CYAN}─────────────────────────────────────────────────────────────────{Colors.NC}")
     return ids, labels
 
-# ========== Per-port instance engine ==========
-# mtprotoproxy listens on exactly ONE port per process, so "a different port
-# per proxy" means "a different process per port". Every bind-IP:port pair gets
-#   config : /etc/mtpulse/instances/<key>.py
-#   service: mtproxy-inst@<key>.service   (systemd template unit)
-
 def valid_port(value):
-    """Return the port as int, or None when empty/invalid."""
     try:
         port = int(str(value).strip())
     except (TypeError, ValueError):
@@ -346,7 +313,6 @@ def instance_status(key):
 
 
 def port_conflict(port, bind="", skip_id=None):
-    """Another proxy already owns this bind/port pair -> return its name."""
     port = str(valid_port(port) or '')
     bind = (bind or '').strip()
     for pid, proxy in load_proxies().get('proxies', {}).items():
@@ -358,7 +324,6 @@ def port_conflict(port, bind="", skip_id=None):
 
 
 def port_busy_on_system(port, bind=""):
-    """Some other program is already listening there (ss based, best effort)."""
     port = valid_port(port)
     if not port:
         return False
@@ -381,7 +346,6 @@ def port_busy_on_system(port, bind=""):
 
 
 def group_instances(config=None):
-    """proxies.json -> {key: {port, bind, domain, tag, users{name: secret}}}"""
     if config is None:
         config = load_proxies()
     groups = {}
@@ -397,7 +361,6 @@ def group_instances(config=None):
         group['users'][name] = secret
         if proxy.get('domain') and not group['domain']:
             group['domain'] = proxy['domain']
-        # AD_TAG is per process, so the first tag on a given port wins
         if proxy.get('tag') and not group['tag']:
             group['tag'] = proxy['tag']
     return groups
@@ -420,13 +383,11 @@ def render_instance_config(group):
              "STATS_PRINT_PERIOD = 60"]
     bind = group.get('bind')
     if bind:
-        if ':' in bind:                      # IPv6 literal
+        if ':' in bind:
             lines.append(f'LISTEN_ADDR_IPV6 = "{bind}"')
             lines.append('LISTEN_ADDR_IPV4 = ""')
         else:
             lines.append(f'LISTEN_ADDR_IPV4 = "{bind}"')
-            # do not also grab the IPv6 wildcard: it would clash with the other
-            # instances that reuse the same port on a different IP
             lines.append('LISTEN_ADDR_IPV6 = ""')
     if group.get('tag'):
         lines.append(f'AD_TAG = "{group["tag"]}"')
@@ -434,7 +395,6 @@ def render_instance_config(group):
 
 
 def write_instance_config(key, group):
-    """Write the instance config, return True when the content changed."""
     os.makedirs(INSTANCE_DIR, exist_ok=True)
     path = f"{INSTANCE_DIR}/{key}.py"
     new = render_instance_config(group)
@@ -487,11 +447,6 @@ WantedBy=multi-user.target
 
 
 def sync_instances(config=None, force_restart=False, quiet=True):
-    """Make systemd match proxies.json: one service per bind-IP:port pair.
-
-    Only instances whose config actually changed are restarted, so adding a
-    proxy on port 8443 no longer kicks everybody off port 443.
-    """
     if config is None:
         config = load_proxies()
     groups = group_instances(config)
@@ -507,7 +462,6 @@ def sync_instances(config=None, force_restart=False, quiet=True):
     except OSError:
         existing = set()
 
-    # ports with no proxies left: stop and forget them
     for key in existing - set(groups):
         subprocess.run(['systemctl', 'disable', '--now',
                         f"{INSTANCE_UNIT}@{key}.service"], check=False)
@@ -521,8 +475,6 @@ def sync_instances(config=None, force_restart=False, quiet=True):
     except Exception:
         pass
 
-    # the old single-port service is replaced by the per-port instances,
-    # stop it first so it releases the port it was holding
     if groups and os.path.exists(f"/etc/systemd/system/{SERVICE_NAME}.service"):
         subprocess.run(['systemctl', 'disable', '--now', SERVICE_NAME], check=False)
 
@@ -539,7 +491,6 @@ def sync_instances(config=None, force_restart=False, quiet=True):
 
 
 def instances_overview():
-    """Per-port summary for the dashboard: [(bind, port, count, state)]"""
     rows = []
     for key, group in sorted(group_instances().items(),
                              key=lambda kv: int(kv[1]['port'])):
@@ -641,7 +592,6 @@ def add_proxy():
     
     server = input(f"{Colors.BOLD}{Colors.PURPLE}Enter server IP/domain for this proxy (leave empty for default): {Colors.NC}").strip()
 
-    # ---- per-proxy port ----
     print("")
     print(f"{Colors.CYAN}\u2139\ufe0f  Each port runs as its own service, so every proxy can have its own port.{Colors.NC}")
     used = [f"{p.get('bind') or 'all'}:{proxy_port(p)}" for p in proxies.values()]
@@ -660,7 +610,6 @@ def add_proxy():
         port = str(valid_port(raw))
         break
 
-    # ---- optional bind IP, for servers with several IPs ----
     bind = input(f"{Colors.BOLD}{Colors.PURPLE}Bind to a specific local IP? (Enter = all IPs): {Colors.NC}").strip()
 
     check_port = port or get_default_port()
@@ -698,7 +647,6 @@ def add_proxy():
     config['proxies'] = proxies
     save_proxies(config)
 
-    # rewrites every per-port config and (re)starts only what changed
     sync_instances(config)
     
     link = get_proxy_link(proxy)
@@ -750,7 +698,6 @@ def remove_all_proxies():
         return
     config['proxies'] = {}
     save_proxies(config)
-    # also drops every per-port instance
     sync_instances(config)
     print(f"{Colors.GREEN}✅ All {len(proxies)} proxies deleted.{Colors.NC}")
     input(f"{Colors.BOLD}{Colors.PURPLE}Press Enter to return...{Colors.NC}")
@@ -798,7 +745,6 @@ def remove_proxy():
     config['proxies'] = proxies
     save_proxies(config)
 
-    # rewrites the affected port config, stops the instance if it is now empty
     sync_instances(config)
     
     print(f"{Colors.GREEN}✅ Proxy '{name}' removed successfully!{Colors.NC}")
@@ -820,7 +766,6 @@ def tag_proxy():
         input(f"{Colors.BOLD}{Colors.PURPLE}Press Enter to return...{Colors.NC}")
         return
     
-    # Show proxies with full secret
     ids, labels = list_proxies_for_tag(config)
     print("")
     
@@ -867,7 +812,6 @@ def tag_proxy():
             f.write(content)
         print(f"{Colors.GREEN}✅ Tag removed.{Colors.NC}")
     
-    # Save changes to proxies.json correctly
     proxies[proxy_id] = proxy
     config['proxies'] = proxies
     save_proxies(config)
@@ -894,7 +838,6 @@ def set_default_server_menu():
     print(f"{Colors.CYAN}ℹ️  Changes will be applied to the running proxy service.{Colors.NC}")
     print("")
     
-    # 1. Server address
     new_addr = input(f"{Colors.BOLD}{Colors.PURPLE}Enter default server IP/domain (leave empty to auto-detect): {Colors.NC}").strip()
     if new_addr:
         set_default_server(new_addr)
@@ -904,19 +847,16 @@ def set_default_server_menu():
         set_default_server(public_ip)
         print(f"{Colors.GREEN}✅ Switched to auto-detected IP: {public_ip}{Colors.NC}")
     
-    # 2. Port
     new_port = input(f"{Colors.BOLD}{Colors.PURPLE}Enter default port (current: {get_default_port()}): {Colors.NC}").strip()
     if new_port:
         set_default_port(new_port)
         print(f"{Colors.GREEN}✅ Default port set to: {new_port}{Colors.NC}")
     
-    # 3. Domain
     new_domain = input(f"{Colors.BOLD}{Colors.PURPLE}Enter default TLS domain (current: {get_default_domain()}): {Colors.NC}").strip()
     if new_domain:
         set_default_domain(new_domain)
         print(f"{Colors.GREEN}✅ Default domain set to: {new_domain}{Colors.NC}")
     
-    # ========== Apply changes to config.py and restart service ==========
     if new_port or new_domain:
         print(f"{Colors.CYAN}🔄 Applying changes to proxy configuration...{Colors.NC}")
         apply_config_changes()
@@ -924,38 +864,31 @@ def set_default_server_menu():
     input(f"{Colors.BOLD}{Colors.PURPLE}Press Enter to return...{Colors.NC}")
 
 def apply_config_changes():
-    """Push the new default port/domain into every instance that inherits them"""
     sync_instances()
     print(f"{Colors.GREEN}\u2705 Settings applied, affected ports restarted.{Colors.NC}")
 
 
 def _legacy_apply_config_changes():
-    """Kept for reference: single-service behaviour before per-port support"""
     port = get_default_port()
     domain = get_default_domain()
     
-    # Update config.py
     config_py_path = f"{PROXY_DIR}/config.py"
     if os.path.exists(config_py_path):
         with open(config_py_path, 'r') as f:
             content = f.read()
         
-        # Replace PORT
         content = re.sub(r'PORT\s*=\s*\d+', f'PORT = {port}', content)
-        # Replace TLS_DOMAIN
         content = re.sub(r'TLS_DOMAIN\s*=\s*"[^"]*"', f'TLS_DOMAIN = "{domain}"', content)
         
         with open(config_py_path, 'w') as f:
             f.write(content)
         
-        # Restart service
         restart_service()
         print(f"{Colors.GREEN}✅ Proxy restarted with new settings.{Colors.NC}")
     else:
         print(f"{Colors.RED}❌ Config file not found at {config_py_path}.{Colors.NC}")
 
 def change_proxy_port():
-    """Move an existing proxy to another port / bind IP."""
     clear_screen()
     print(f"{Colors.BOLD}{Colors.GREEN}\U0001f500 Change Proxy Port / Bind IP{Colors.NC}")
     print(f"{Colors.CYAN}-----------------------------------------------------------------{Colors.NC}")
@@ -1028,7 +961,6 @@ def change_proxy_port():
 
 
 def ports_menu():
-    """Show every per-port instance and act on them."""
     while True:
         clear_screen()
         print(f"{Colors.BOLD}{Colors.GREEN}\U0001f50c Ports / Instances{Colors.NC}")
@@ -1138,7 +1070,6 @@ def uninstall():
     subprocess.run(['systemctl', 'disable', SERVICE_NAME], check=False)
     subprocess.run(['rm', '-f', f'/etc/systemd/system/{SERVICE_NAME}.service'], check=False)
 
-    # per-port instances
     for key in list(group_instances()):
         subprocess.run(['systemctl', 'disable', '--now',
                         f"{INSTANCE_UNIT}@{key}.service"], check=False)
@@ -1147,7 +1078,6 @@ def uninstall():
     
     subprocess.run(['rm', '-rf', PROXY_DIR], check=False)
     if os.path.exists(f"{CONFIG_DIR}/webproxy.json"):
-        # keep the web proxy's own config (service may still be running); drop MTProxy data only
         for f in (PROXIES_FILE, SETTINGS_FILE):
             subprocess.run(['rm', '-f', f], check=False)
         subprocess.run(['rm', '-rf', INSTANCE_DIR], check=False)
@@ -1172,7 +1102,6 @@ def setup():
     print(f"{Colors.GREEN}✅ Setup completed! Run 'mtproxy' to manage proxies.{Colors.NC}")
 
 def update_proxy():
-    """Update the proxy manager to the latest version"""
     clear_screen()
     print(f"{Colors.BOLD}{Colors.GREEN}🔄 Update MTProxy Manager{Colors.NC}")
     print(f"{Colors.CYAN}─────────────────────────────────────────────────────────────────{Colors.NC}")
@@ -1190,7 +1119,6 @@ def update_proxy():
     
     print(f"{Colors.CYAN}🔄 Running update script...{Colors.NC}")
     
-    # Run the update script
     result = subprocess.run(
         ['bash', '-c', 'bash <(curl -Ls https://raw.githubusercontent.com/Mahersaber2024/MTProxy-Advanced-/main/update.sh)'],
         capture_output=True,
@@ -1207,7 +1135,6 @@ def update_proxy():
     input(f"{Colors.BOLD}{Colors.PURPLE}Press Enter to return...{Colors.NC}")
     
 def web_proxy_menu():
-    """Telegram WEB proxy (tg://webproxy): self-hosted + Cloudflare Worker."""
     mtproxy_web.web_menu({
         "get_default_port": get_default_port,
         "set_default_port": set_default_port,
@@ -1220,10 +1147,8 @@ def main():
         setup()
         sys.exit(0)
     
-    # Existing installs: make sure stats print every 60s instead of every 600s
     if os.path.exists(f"{PROXY_DIR}/config.py"):
         mtproxy_stats.ensure_stats_config(PROXY_DIR)
-    # Migrate/repair the per-port instances (no-op when nothing changed)
     if os.path.exists(PROXY_DIR):
         try:
             sync_instances()

@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-# mtproxy_web.py - Telegram WEB Proxy (tg://webproxy) support for MTProxy Manager
-#
-# Two ways to run the same web proxy engine (webproxy/worker.js):
-#   1) Self-hosted : Node.js service on this server + nginx/Let's Encrypt (needs a domain)
-#   2) Worker      : deploy worker.js to Cloudflare Workers through the Cloudflare API
+# mtproxy_web.py
+# NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import os
 import re
@@ -17,9 +14,8 @@ import urllib.request
 
 from mtproxy_stats import Colors
 
-# ========== Settings ==========
 WEB_DIR = "/opt/mtproxy-web"
-SRC_DIR = "/opt/mtproto-proxy-manager/webproxy"      # repo clone made by install.sh
+SRC_DIR = "/opt/mtproto-proxy-manager/webproxy"
 CONFIG_DIR = "/etc/mtpulse"
 WEB_CONF = f"{CONFIG_DIR}/webproxy.json"
 ENV_FILE = f"{CONFIG_DIR}/webproxy.env"
@@ -33,13 +29,11 @@ LOCAL_PORT = 8787
 CF_API = "https://api.cloudflare.com/client/v4"
 WORKER_COMPAT_DATE = "2024-09-23"
 WORKER_COMPAT_FLAGS = []
-# ===============================
 
 C = Colors
 LINE = f"{C.CYAN}─────────────────────────────────────────────────────────────────{C.NC}"
 
 
-# ---------------------------------------------------------------- helpers
 def _clear():
     os.system('clear')
 
@@ -175,7 +169,6 @@ def ensure_node():
 
 
 def fetch_web_files(dest):
-    """Copy webproxy files from the install clone, otherwise download them from GitHub."""
     os.makedirs(dest, exist_ok=True)
     for name in WEB_FILES:
         target = os.path.join(dest, name)
@@ -295,7 +288,6 @@ def setup_nginx(domain, port, email):
 
 
 def verify_local(conf):
-    """The camouflage page (or dashboard) should answer on the local port."""
     port = conf.get("port", LOCAL_PORT)
     for _ in range(10):
         try:
@@ -307,7 +299,6 @@ def verify_local(conf):
     return False
 
 
-# ---------------------------------------------------------------- self-hosted
 def show_self_hosted_links(conf):
     tg, https = webproxy_links(conf["domain"], conf["secret"])
     print(f"{C.BOLD}{C.GREEN}🌐 Self-hosted Web Proxy{C.NC}  ({'active' if service_state() == 'active' else 'inactive'})")
@@ -353,7 +344,6 @@ def install_self_hosted(hooks):
     email = _ask("Email for Let's Encrypt (optional)", existing.get("email", ""))
     decoy = ask_decoy(existing.get("decoy", ""))
 
-    # Port 443 is needed by nginx; MTProxy (fake-TLS) normally owns it.
     if listening_on(443) and not os.path.exists(NGINX_SITE):
         owner = _run(["bash", "-c", "ss -ltnpH 'sport = :443' | head -1"]).stdout.strip()
         print(f"{C.YELLOW}⚠️ Port 443 is already in use:{C.NC} {owner}")
@@ -530,7 +520,6 @@ def uninstall_self_hosted():
     _pause()
 
 
-# ---------------------------------------------------------------- Cloudflare Worker
 def _worker_source():
     for base in (WEB_DIR, SRC_DIR):
         p = os.path.join(base, "worker.js")
@@ -561,8 +550,6 @@ def _cf_error(data):
 
 
 def attach_custom_domain(token, acct, name, hostname):
-    """Binds hostname (a name inside a zone of this Cloudflare account) to the worker.
-    Cloudflare creates the DNS record and the TLS certificate itself."""
     labels = hostname.split(".")
     zone = None
     for i in range(len(labels) - 1):
@@ -596,7 +583,7 @@ def deploy_worker():
     print(f"{C.BOLD}{C.GREEN}☁️ Deploy Web Proxy to Cloudflare Workers{C.NC}")
     print(LINE)
     try:
-        import requests  # noqa: F401
+        import requests
     except ImportError:
         print(f"{C.RED}❌ Python 'requests' is missing: pip3 install --break-system-packages requests{C.NC}")
         return _pause()
@@ -800,7 +787,6 @@ def manual_worker_guide():
     _pause()
 
 
-# ---------------------------------------------------------------- menu
 def web_menu(hooks=None):
     hooks = hooks or {}
     while True:

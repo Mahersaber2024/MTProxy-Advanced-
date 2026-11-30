@@ -1,13 +1,10 @@
-// node-ws.mjs - minimal dependency-free RFC 6455 server-side WebSocket.
-//
-// Exposes just the Cloudflare-Workers-style surface that worker.js uses:
-//   addEventListener('message' | 'close' | 'error'), send(), close(code),
-//   accept(), binaryType, bufferedAmount.
+// webproxy\node-ws.mjs
+// NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 import crypto from 'node:crypto';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const MAX_MESSAGE = 8 * 1024 * 1024; // worker.js itself caps carrier messages at 4 MiB
+const MAX_MESSAGE = 8 * 1024 * 1024;
 
 export class NodeWebSocket {
   constructor() {
@@ -16,7 +13,7 @@ export class NodeWebSocket {
     this.socket = null;
     this.closed = false;
     this.buffer = Buffer.alloc(0);
-    this.fragments = null; // { opcode, chunks, size }
+    this.fragments = null;
   }
 
   accept() {}
@@ -35,7 +32,6 @@ export class NodeWebSocket {
     }
   }
 
-  /** Completes the HTTP upgrade and starts reading frames. */
   attach(req, socket, head, protocol) {
     const key = req.headers['sec-websocket-key'];
     if (!key) {

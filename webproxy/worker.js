@@ -1,42 +1,23 @@
-/**
- * Telegram WEB proxy engine.
- *
- * One self-contained module that runs in two places:
- *   - Cloudflare Workers: `export default` is a normal Worker (uses cloudflare:sockets).
- *   - Node.js: server.mjs calls `default.createEngine(platform)` with its own TCP/WebSocket glue.
- *
- * What it does, in short:
- *   1. Telegram opens  https://<host>/?bridge=<capability>  in a hidden WebView.
- *      The capability proves the app knows the secret (HMAC over the hostname).
- *   2. We answer with a tiny "bridge" page. Its script talks to the app (Android bridge object or
- *      a MessageChannel on desktop) and to us (HTTPS session call + WebSocket carrier).
- *   3. Over the WebSocket the app multiplexes streams (OPEN/DATA/CLOSE/WINDOW frames). For every
- *      stream we open a TCP connection to a Telegram datacenter and translate the client's
- *      Obfuscated2 transport (keyed with the proxy secret) into the datacenter's own transport.
- */
-
-// ---------------------------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------------------------
+// webproxy\worker.js
+// NO COMMENTS: every comment and docstring was intentionally removed from this file. Do not add any comments or docstrings in future edits.
 
 const DEFAULT_SECRET = '000102030405060708090a0b0c0d0e0f';
 
-// Frame types of the carrier protocol.
 const F = { OPEN: 1, DATA: 2, CLOSE: 3, WINDOW: 4, PING: 5, PONG: 6, HELLO: 0x10, WELCOME: 0x11, BYE: 0x1f };
 
 const HELLO_BYTES = Uint8Array.of(F.HELLO, 0, 0, 0, 0, 0, 0, 1, 1);
 const WELCOME_BYTES = Uint8Array.of(F.WELCOME, 0, 0, 0, 0, 0, 0, 0);
 
 const LIMITS = {
-  chunk: 64 * 1024,            // max DATA payload we emit
-  batch: 128 * 1024,           // coalesce outgoing frames up to this size
-  wsBacklog: 2 * 1024 * 1024,  // pause reading from DC when the socket has this much queued
-  window: 4 * 1024 * 1024,     // initial downlink credit per stream
-  windowGrantAt: 64 * 1024,    // send WINDOW once this many uplink bytes were consumed
+  chunk: 64 * 1024,
+  batch: 128 * 1024,
+  wsBacklog: 2 * 1024 * 1024,
+  window: 4 * 1024 * 1024,
+  windowGrantAt: 64 * 1024,
   framePayload: 1024 * 1024,
   framesPerMessage: 4096,
   message: 4 * 1024 * 1024,
-  streams: 48,                 // concurrent streams per carrier
+  streams: 48,
   retiredIds: 4096,
   dialTimeoutMs: 4500,
   pingMs: 20000,
@@ -46,7 +27,6 @@ const TOKEN_TTL = { boot: 120, session: 600, renew: 3600 };
 const KIND_BOOT = 1;
 const KIND_SESSION = 2;
 
-// Public Telegram datacenter addresses (TCP/443). Negative DC ids are media DCs of the same number.
 const DATACENTERS = {
   1: ['149.154.175.50', '149.154.175.51', '149.154.175.54'],
   2: ['149.154.167.50', '149.154.167.51', '149.154.167.92'],
@@ -57,14 +37,9 @@ const DATACENTERS = {
 
 const TRANSPORT_TAGS = new Set([0xefefefef, 0xeeeeeeee, 0xdddddddd]);
 const PADDED_TAG = 0xdddddddd;
-// First-word values a transport init must never start with (they look like other protocols).
 const RESERVED_FIRST_WORDS = new Set([0x44414548, 0x54534f50, 0x20544547, 0x4954504f, 0xdddddddd, 0xeeeeeeee, 0x02010316]);
 
 const enc = new TextEncoder();
-
-// ---------------------------------------------------------------------------------------------
-// Small byte helpers
-// ---------------------------------------------------------------------------------------------
 
 const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -109,10 +84,6 @@ async function hmacKey(raw) {
 }
 const hmac = async (key, data) => new Uint8Array(await crypto.subtle.sign('HMAC', key, data));
 
-// ---------------------------------------------------------------------------------------------
-// AES-256-CTR as a stateful stream (WebCrypto only offers one-shot calls)
-// ---------------------------------------------------------------------------------------------
-
 const MASK128 = (1n << 128n) - 1n;
 
 function bigFromBytes(b) {
@@ -130,9 +101,8 @@ function bytesFromBig(n) {
 async function ctrStream(keyBytes, iv) {
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-CTR', false, ['encrypt']);
   const base = bigFromBytes(iv);
-  let pos = 0; // bytes already consumed from the keystream
+  let pos = 0;
   return {
-    /** XORs `data` with the next keystream bytes. Position advances synchronously, so call order = stream order. */
     async apply(data) {
       if (!data.length) return data;
       const lead = pos % 16;
@@ -145,10 +115,6 @@ async function ctrStream(keyBytes, iv) {
     },
   };
 }
-
-// ---------------------------------------------------------------------------------------------
-// Frames: [type:1][stream id:3][length:4][payload]
-// ---------------------------------------------------------------------------------------------
 
 function frame(type, id, payload) {
   const n = payload ? payload.length : 0;
@@ -175,7 +141,6 @@ function parseFrames(bytes) {
   return list;
 }
 
-/** Frames a client is allowed to send once the session exists. */
 function checkClientFrame(f) {
   const n = f.payload.length;
   if (f.id === 0) {
@@ -197,10 +162,6 @@ function checkClientFrame(f) {
       throw new Error('unknown frame');
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Configuration and signed tokens
-// ---------------------------------------------------------------------------------------------
 
 const configCache = { raw: null, value: null };
 
@@ -236,7 +197,6 @@ async function buildConfig(raw) {
   };
 }
 
-/** token = base64url( kind | issuedAt(4) | random(11) | mac(16) ) -> 43 chars */
 async function issueToken(cfg, kind, now = Math.floor(Date.now() / 1000)) {
   const body = new Uint8Array(16);
   body[0] = kind;
@@ -273,10 +233,6 @@ function dialLimit(env) {
   return Number.isFinite(n) && n >= 4 ? Math.min(n, 100000) : 45;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Obfuscated2: client transport <-> datacenter transport
-// ---------------------------------------------------------------------------------------------
-
 function normalizeDc(raw) {
   if (raw === 0) return 2;
   let n = Math.abs(raw);
@@ -285,14 +241,10 @@ function normalizeDc(raw) {
   return raw < 0 ? -n : n;
 }
 
-/**
- * The first 64 bytes of every client stream are an init block. Bytes 8..55 carry the key material;
- * the real key is SHA-256(material || secret). Decrypting the block reveals transport tag + DC id.
- */
 async function readClientInit(cfg, init) {
   const upKey = await sha256(init.subarray(8, 40), cfg.secret16);
   const up = await ctrStream(upKey, init.slice(40, 56));
-  const plain = await up.apply(init); // consumes keystream bytes 0..63
+  const plain = await up.apply(init);
 
   const rev = reversed(init.subarray(8, 56));
   const downKey = await sha256(rev.subarray(0, 32), cfg.secret16);
@@ -305,11 +257,6 @@ async function readClientInit(cfg, init) {
   return { up, downKey, downIv, tag, dc: dc === null ? dcRaw : dc };
 }
 
-/**
- * Builds the init block for the datacenter. We bake the *client's* downlink key into it (reversed,
- * as the DC will reverse it again), so everything the DC sends back is already encrypted for the
- * client and can be forwarded untouched.
- */
 async function buildDcInit(client) {
   for (;;) {
     const init = randomBytes(64);
@@ -323,16 +270,12 @@ async function buildDcInit(client) {
     view.setInt16(60, client.dc, true);
 
     const up = await ctrStream(init.slice(8, 40), init.slice(40, 56));
-    const sealed = await up.apply(init); // keystream bytes 0..63 used
+    const sealed = await up.apply(init);
     const wire = init.slice();
     wire.set(sealed.subarray(56, 64), 56);
     return { wire, up };
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Carrier session: one WebSocket, many multiplexed streams
-// ---------------------------------------------------------------------------------------------
 
 function runCarrier(ws, cfg, opts) {
   const { connect, maxDials } = opts;
@@ -372,7 +315,6 @@ function runCarrier(ws, cfg, opts) {
     if (tellPeer && !closed) send(frame(F.CLOSE, s.id));
   }
 
-  // --- credit we give back to the client for uplink bytes we consumed
   function grant(s, n) {
     s.owed += n;
     if (s.owed >= LIMITS.windowGrantAt) return flushGrant(s);
@@ -388,7 +330,6 @@ function runCarrier(ws, cfg, opts) {
     send(frame(F.WINDOW, s.id, Uint8Array.of(n >>> 24, n >>> 16, n >>> 8, n)));
   }
 
-  // --- DC -> client
   async function pump(s) {
     try {
       while (!s.dead && !closed) {
@@ -431,7 +372,6 @@ function runCarrier(ws, cfg, opts) {
     flush();
   }
 
-  // --- client -> DC
   async function openUpstream(s, rest) {
     const client = await readClientInit(cfg, s.init);
     const okTag = TRANSPORT_TAGS.has(client.tag) && (!cfg.padded || client.tag === PADDED_TAG);
@@ -476,7 +416,7 @@ function runCarrier(ws, cfg, opts) {
       return;
     }
     if (f.type === F.OPEN) {
-      if (retired.has(f.id)) return shutdown(4001); // ids are single-use
+      if (retired.has(f.id)) return shutdown(4001);
       if (retired.size >= LIMITS.retiredIds) retired.delete(retired.values().next().value);
       retired.add(f.id);
       if (dials >= maxDials || streams.size >= LIMITS.streams) return send(frame(F.CLOSE, f.id));
@@ -503,7 +443,6 @@ function runCarrier(ws, cfg, opts) {
     }
   }
 
-  // incoming websocket messages are handled strictly in order
   let inbox = Promise.resolve();
   ws.addEventListener('message', (ev) => {
     if (closed) return;
@@ -522,7 +461,6 @@ function runCarrier(ws, cfg, opts) {
   ws.addEventListener('close', () => shutdown(1000));
   ws.addEventListener('error', () => shutdown(1000));
 
-  // keep-alive; the PING payload is a fresh session token the client uses to renew its session
   pinger = setInterval(() => {
     if (closed) return;
     issueToken(cfg, KIND_SESSION).then((t) => send(frame(F.PING, 0, enc.encode(t))), () => {});
@@ -538,10 +476,6 @@ async function dialDatacenter(connect, dc) {
   }
   throw last || new Error('dc unreachable');
 }
-
-// ---------------------------------------------------------------------------------------------
-// Bridge page (runs inside Telegram's hidden WebView)
-// ---------------------------------------------------------------------------------------------
 
 const BRIDGE_JS = String.raw`(() => {
 'use strict';
@@ -809,10 +743,6 @@ function bridgePage(host, bootToken, dials) {
   });
 }
 
-// ---------------------------------------------------------------------------------------------
-// Public pages
-// ---------------------------------------------------------------------------------------------
-
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -823,10 +753,6 @@ function escapeHtml(str) {
 }
 
 
-/**
- * Minimal admin page: shows the connection links and warns about weak settings.
- * Self-contained (no external requests, no third-party scripts).
- */
 function renderAdminPage(hostname, secretHex, securityStatus = {}) {
   const adminMissing = Boolean(securityStatus.adminMissing);
   const secretDefault = Boolean(securityStatus.secretDefault);
@@ -887,10 +813,6 @@ if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){b.textC
 }
 
 
-
-// ---------------------------------------------------------------------------------------------
-// Built-in cover site: a generic technology news magazine (fictional brand taken from the domain)
-// ---------------------------------------------------------------------------------------------
 
 const CATEGORIES = { mobile: 'Mobile', software: 'Software', security: 'Security', hardware: 'Hardware', web: 'Web & Cloud', guides: 'Guides' };
 
@@ -1046,21 +968,16 @@ const notFound = () => new Response('<!doctype html><title>404 Not Found</title>
   status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
 });
 
-// ---------------------------------------------------------------------------------------------
-// Decoy: show a real public website for everything that is not part of the proxy
-// ---------------------------------------------------------------------------------------------
-
 const REWRITE_TYPES = /^(text\/(html|css|plain|xml)|application\/(javascript|json|xml|xhtml\+xml|rss\+xml|atom\+xml)|image\/svg\+xml)/i;
 const PASS_HEADERS = ['content-type', 'cache-control', 'etag', 'last-modified', 'expires', 'content-language', 'accept-ranges', 'content-range'];
 
-/** Returns a Response mirrored from env.DECOY, or null when no decoy is configured / it is unreachable. */
 async function decoy(request, env, host) {
   if (!env || !env.DECOY) return null;
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   let base;
   try { base = new URL(String(env.DECOY).trim()); } catch { return null; }
   if (base.protocol !== 'https:' && base.protocol !== 'http:') return null;
-  if (base.hostname.toLowerCase() === host) return null; // never mirror ourselves
+  if (base.hostname.toLowerCase() === host) return null;
 
   const url = new URL(request.url);
   const headers = new Headers();
@@ -1094,7 +1011,6 @@ async function decoy(request, env, host) {
     return new Response(null, { status: upstream.status, headers: out });
   }
   if (REWRITE_TYPES.test(type)) {
-    // only rewrite URLs that point at the mirrored site (relative links need nothing); bare words stay untouched
     const urlRe = new RegExp('(?:https?:)?//' + base.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9.-])', 'gi');
     const text = (await upstream.text()).replace(urlRe, `https://${host}`);
     return new Response(text, { status: upstream.status, headers: out });
@@ -1102,14 +1018,6 @@ async function decoy(request, env, host) {
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
-// ---------------------------------------------------------------------------------------------
-// Request routing
-// ---------------------------------------------------------------------------------------------
-
-/**
- * platform.connect(host, port, timeoutMs) -> Promise<{ readable, writable, close() }>
- * platform.accept(request, subprotocol)   -> { response, socket }   (socket: addEventListener/send/close/bufferedAmount)
- */
 function createEngine(platform) {
   async function handle(request, env) {
     const miss = async () => {
@@ -1126,7 +1034,6 @@ function createEngine(platform) {
     const admin = adminPath(env);
     const method = request.method;
 
-    // 1) bridge entry, opened by the Telegram app
     if (url.pathname === '/' && method === 'GET' && /^\?bridge=[A-Za-z0-9_-]{43}$/.test(url.search)) {
       const given = enc.encode(url.search.slice(8));
       const ctx = enc.encode('tdesktop-web-proxy-bridge-v1\n' + host);
@@ -1136,7 +1043,6 @@ function createEngine(platform) {
     }
     if (url.pathname === '/' && url.searchParams.has('bridge')) return await miss();
 
-    // 2) session API used by the bridge page
     if (url.pathname === '/api/v1/session') {
       const tok = bearer(request);
       if (method === 'POST') {
@@ -1159,7 +1065,6 @@ function createEngine(platform) {
       return await miss();
     }
 
-    // 3) websocket carrier
     if (url.pathname === '/api/v1/ws' && method === 'GET' && (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
       let chosen = '';
       let token = '';
@@ -1173,7 +1078,6 @@ function createEngine(platform) {
       return response;
     }
 
-    // 4) admin page (secret path) / landing page / robots
     const path = decodeSafe(url.pathname).replace(/(.)\/+$/, '$1');
     if (admin !== null && method === 'GET' && path === '/' + admin) {
       return renderAdminPage(host, toHex(cfg.full), { adminMissing: false, secretDefault: cfg.raw === DEFAULT_SECRET || cfg.raw === 'dd' + DEFAULT_SECRET });
@@ -1192,10 +1096,6 @@ function createEngine(platform) {
 function decodeSafe(p) {
   try { return decodeURIComponent(p); } catch { return p; }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Cloudflare Workers entry point
-// ---------------------------------------------------------------------------------------------
 
 let cfEngine = null;
 

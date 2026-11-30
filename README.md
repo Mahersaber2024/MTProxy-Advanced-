@@ -20,6 +20,20 @@ A simple tool to install, manage, test, and remove MTProto Proxy on Ubuntu/Debia
 ```bash
 bash <(curl -Ls https://raw.githubusercontent.com/Mahersaber2024/MTProxy-Advanced-/main/install.sh)
 ```
+## Installation Paths
+| Path | Purpose |
+| --- | --- |
+| `/opt/mtproto-proxy-manager` | Project clone (git repo, `webproxy/` source used by the Web Proxy installer) |
+| `/usr/local/bin/mtproxy` | Main management command |
+| `/usr/local/bin/mtproxy_stats.py`, `mtproxy_socks.py`, `socks5_server.py`, `mtproxy_web.py` | Manager modules |
+| `/opt/mtprotoproxy` | MTProto proxy engine (alexbers/mtprotoproxy) and its `config.py` |
+| `/etc/mtpulse` | Config and data: `proxies.json`, `settings.json`, `usage.json`, `socks.json`, `webproxy.json`, `webproxy.env`, `instances/` |
+| `/opt/mtproxy-web` | Self-hosted Web Proxy engine files |
+| `/etc/systemd/system` | Services: `mtprotoproxy`, `mtproxy-inst@`, `mtsocks`, `mtproxy-web` |
+| `/etc/nginx/sites-available/mtproxy-web` | Web Proxy nginx site (linked in `sites-enabled`) |
+| `/etc/profile.d/mtproxy.sh` | Adds the project directory to `PYTHONPATH` |
+| `/root/webproxy-worker` | Output folder of the manual Cloudflare Worker guide |
+
 ## Update
 Run the update script:
 
